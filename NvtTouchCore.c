@@ -48,6 +48,12 @@ void nvt_touch_reset(struct nvt_touch_core *core) {
     memset(core, 0, sizeof(*core));
 }
 
+void nvt_touch_rebuild(struct nvt_touch_core *core, unsigned reason) {
+    core->have_reference=0;core->startup_count=0;core->quiet_frames=0;core->abnormal_frames=0;
+    memset(core->slots,0,sizeof(core->slots));
+    if (reason<NVT_REBUILD_KINDS) ++core->rebuilds[reason];
+}
+
 // The lowest identifier no active slot holds, 1..NVT_SLOTS. The identifier is the contact's path index upstream, and backboardd drops
 // every path whose index reaches its path limit (int-267: after about 33 strokes no touch reached SpringBoard), so identifiers are
 // reused once their finger is up instead of counting up for the whole boot.
@@ -187,7 +193,16 @@ int nvt_touch_process(struct nvt_touch_core *core, const int16_t *matrix, unsign
     }
     ++core->frames_by_type[frame_type==4];
     int *delta=core->delta;
-    for (int i=0;i<NVT_NODES;++i) delta[i]=delta_at(matrix,core->reference,i);
+    int negative=0,far=0,full=1;
+    for (int i=0;i<NVT_NODES;++i) {
+        delta[i]=delta_at(matrix,core->reference,i);
+        negative+=delta[i]<=-NVT_HEAL_DELTA;far+=delta[i]<=-NVT_HEAL_DELTA || delta[i]>=NVT_HEAL_DELTA;
+    }
+    for (int s=0;s<NVT_SLOTS;++s) full&=core->slots[s].active;
+    // An abnormal reference (NvtTouchCore.h): after NVT_HEAL_FRAMES in a row, start over and lift every contact.
+    if (negative>=NVT_HEAL_NEGATIVE_NODES || far>=NVT_HEAL_NODES || full) ++core->abnormal_frames;
+    else core->abnormal_frames=0;
+    if (core->abnormal_frames>=NVT_HEAL_FRAMES) {nvt_touch_rebuild(core,NVT_REBUILD_HEAL);return 0;}
 
     // Steepest-ascent labelling: every node above the noise floor flows to the local maximum above it.
     int *label=core->label;

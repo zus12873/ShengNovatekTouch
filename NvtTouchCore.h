@@ -53,6 +53,16 @@
 // Frames without a finger or palm before the reference moves again (67 ms at 120 Hz; xiaomi-sheng-thp waits 8 frames as well): what
 // a lifting finger still shows, or one coming back for a second tap, is not written into it.
 #define NVT_REFERENCE_SETTLE 8
+// A reference that does not match the panel (poisoned by frames that were no finger scans, or left behind when the controller changed
+// state) never recovers by itself: it only moves while nothing touches, and the mismatch reads as contacts. A frame is abnormal when
+// the panel is far off the reference in a way no hand makes: NVT_HEAL_NEGATIVE_NODES nodes below it by NVT_HEAL_DELTA (touches only
+// raise nodes), NVT_HEAL_NODES nodes beyond it either way (40% of the panel, more than any hand), or all slots full on entry.
+// NVT_HEAL_FRAMES consecutive abnormal frames (0.5 s at 120 Hz) rebuild the reference.
+#define NVT_HEAL_DELTA 1000
+#define NVT_HEAL_NEGATIVE_NODES 300
+#define NVT_HEAL_NODES 960
+#define NVT_HEAL_FRAMES 60
+enum {NVT_REBUILD_LID, NVT_REBUILD_HEAL, NVT_REBUILD_KINDS};
 
 struct nvt_contact {
     int slot, tracking_id;
@@ -91,6 +101,8 @@ struct nvt_touch_core {
     // Most maxima in one frame, frames with more maxima than the table holds (the weakest are dropped), and frames whose quiet nodes
     // moved the reference.
     unsigned long peaks_max, peak_overflows, reference_frames;
+    unsigned long rebuilds[NVT_REBUILD_KINDS];   // reference rebuilds: after the lid opened, after an abnormal reference
+    unsigned abnormal_frames;                    // consecutive abnormal frames so far
     // Fingers that went unseen and came back within NVT_HOLD_FRAMES, fingers lifted per miss reason, and frames by type (2 / 4).
     unsigned long holds_bridged, ends[NVT_MISS_KINDS], frames_by_type[2];
     // Frames since the last finger or palm, counted up to NVT_REFERENCE_SETTLE.
@@ -103,6 +115,8 @@ struct nvt_touch_core {
 };
 
 void nvt_touch_reset(struct nvt_touch_core *core);
+// Forget the reference and every finger, keep the counters; the next NVT_STARTUP_FRAMES frames form a new reference.
+void nvt_touch_rebuild(struct nvt_touch_core *core, unsigned reason);
 // Feed one touch matrix (row-major, 40x60 int16). Returns the number of visible contacts written to out[0..max)
 // (-1 while the startup baseline is still being collected). frame_type 2 = baseline frame.
 int nvt_touch_process(struct nvt_touch_core *core, const int16_t *matrix, unsigned frame_type,
