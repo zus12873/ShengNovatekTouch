@@ -117,11 +117,15 @@ int nvt_set_doze_delay(struct nvt_chip *c, uint16_t value);
 int nvt_start_scanning(struct nvt_chip *c, struct nvt_fw_info *info);
 // Header integrity of a THP frame: the CRC/marker words at header+4/+8 and their complements at +12/+16.
 int nvt_frame_header_valid(const uint8_t *frame);
-// A frame is announced by a 32-byte window of its THP header (frame[NVT_THP_HEADER_LEN..+32)): cheap to read, it carries the
-// integrity words, the counter and the type, so the full 5 KB frame is only read when it is new.
-#define NVT_THP_PEEK_LEN 32
+// A frame is announced by a 64-byte window of its THP header (frame[NVT_THP_HEADER_LEN..+64)): cheap to read, it carries the
+// integrity words, the counter, the type and the payload's data type (+0x38), so the full 5 KB frame is only read when it is new.
+#define NVT_THP_PEEK_LEN 64            // the window reaches the payload's data type at +0x38
+#define NVT_THP_DATA_TYPE 0x38         // payload byte: what the frame carries
+#define NVT_DATA_TYPE_STYLUS 0x1d      // a stylus scan: no mutual-capacitance matrix at NVT_THP_MATRIX_OFFSET
 int nvt_peek_frame_header(struct nvt_chip *c, uint8_t *hdr);   // hdr: NVT_THP_PEEK_LEN bytes
 int nvt_peek_valid(const uint8_t *hdr);
 unsigned nvt_peek_counter(const uint8_t *hdr);
 unsigned nvt_peek_type(const uint8_t *hdr);
+unsigned nvt_peek_data_type(const uint8_t *hdr);     // hdr[NVT_THP_DATA_TYPE]
+unsigned nvt_frame_data_type(const uint8_t *frame);  // frame[NVT_THP_HEADER_LEN + NVT_THP_DATA_TYPE]
 #endif

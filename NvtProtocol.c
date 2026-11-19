@@ -360,6 +360,8 @@ int nvt_peek_valid(const uint8_t *h) {
 int nvt_frame_header_valid(const uint8_t *frame) {return nvt_peek_valid(frame+NVT_THP_HEADER_LEN);}
 unsigned nvt_peek_counter(const uint8_t *h) {return (unsigned)h[2]|((unsigned)h[3]<<8);}
 unsigned nvt_peek_type(const uint8_t *h) {return h[24];}
+unsigned nvt_peek_data_type(const uint8_t *h) {return h[NVT_THP_DATA_TYPE];}
+unsigned nvt_frame_data_type(const uint8_t *frame) {return frame[NVT_THP_HEADER_LEN+NVT_THP_DATA_TYPE];}
 int nvt_peek_frame_header(struct nvt_chip *c, uint8_t *hdr) {
     // frame[i] = chip byte i-1 (see nvt_read_frame), so frame[NVT_THP_HEADER_LEN] is chip byte NVT_THP_HEADER_LEN-1.
     return nvt_read(c,c->map->event_buf+NVT_THP_HEADER_LEN-1,hdr,NVT_THP_PEEK_LEN);

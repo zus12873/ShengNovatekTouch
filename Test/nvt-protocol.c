@@ -100,14 +100,22 @@ int main(int argc,char **argv){
     uint8_t frame[NVT_THP_FRAME_LEN],got[NVT_THP_FRAME_LEN];
     for(unsigned i=0;i<sizeof(frame);++i)frame[i]=(uint8_t)(i*13+5);
     frame[NVT_THP_HEADER_LEN+24]=4;frame[NVT_THP_HEADER_LEN+2]=0x34;frame[NVT_THP_HEADER_LEN+3]=0x12;
+    frame[NVT_THP_HEADER_LEN+0x38]=0x1d;
     frame[0]=0;   // index 0 is the offset byte of the vendor buffer; the chip's bytes start at index 1
     memcpy(mem+chip.map->event_buf,frame+1,sizeof(frame)-1);
     assert(!nvt_read_frame(&chip,got));assert(!memcmp(got,frame,sizeof(frame)));
     assert(nvt_frame_type(got)==4&&nvt_frame_counter(got)==0x1234);
+    assert(NVT_THP_PEEK_LEN>=NVT_THP_DATA_TYPE+1);
+    assert(nvt_frame_data_type(got)==NVT_DATA_TYPE_STYLUS);
     {   // peek: the header window of the same frame
         uint8_t pk[NVT_THP_PEEK_LEN];assert(!nvt_peek_frame_header(&chip,pk));
         assert(!memcmp(pk,frame+NVT_THP_HEADER_LEN,NVT_THP_PEEK_LEN));
         assert(nvt_peek_counter(pk)==0x1234&&nvt_peek_type(pk)==4);
+        assert(nvt_peek_data_type(pk)==0x1d);
+        frame[NVT_THP_HEADER_LEN+0x38]=0x00;   // an ordinary frame: write it back into the model and peek again
+        memcpy(mem+chip.map->event_buf,frame+1,sizeof(frame)-1);
+        assert(!nvt_peek_frame_header(&chip,pk));assert(nvt_peek_data_type(pk)==0);
+        frame[NVT_THP_HEADER_LEN+0x38]=0x1d;memcpy(mem+chip.map->event_buf,frame+1,sizeof(frame)-1);
     }
     int16_t matrix[2400];nvt_frame_matrix(got,matrix);
     for(int i=0;i<2400;++i)assert((uint16_t)matrix[i]==(uint16_t)(frame[NVT_THP_MATRIX_OFFSET+i*2]|(frame[NVT_THP_MATRIX_OFFSET+i*2+1]<<8)));
