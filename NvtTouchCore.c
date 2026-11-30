@@ -50,6 +50,7 @@ void nvt_touch_reset(struct nvt_touch_core *core) {
 
 void nvt_touch_rebuild(struct nvt_touch_core *core, unsigned reason) {
     core->have_reference=0;core->startup_count=0;core->quiet_frames=0;core->abnormal_frames=0;
+    core->noise_frames=0;core->noise_clean_frames=0;core->noise_isolated=0;
     memset(core->slots,0,sizeof(core->slots));
     if (reason<NVT_REBUILD_KINDS) ++core->rebuilds[reason];
 }
@@ -194,15 +195,66 @@ int nvt_touch_process(struct nvt_touch_core *core, const int16_t *matrix, unsign
     ++core->frames_by_type[frame_type==4];
     int *delta=core->delta;
     int negative=0,far=0,full=1;
+    unsigned noise_blocks[4][6] = {{0}};
+    unsigned neg_blocks[4][6] = {{0}};
+    int total_noisy = 0;
     for (int i=0;i<NVT_NODES;++i) {
         delta[i]=delta_at(matrix,core->reference,i);
         negative+=delta[i]<=-NVT_HEAL_DELTA;far+=delta[i]<=-NVT_HEAL_DELTA || delta[i]>=NVT_HEAL_DELTA;
+        if (delta[i] >= NVT_NOISE_THRESHOLD || delta[i] <= -NVT_NOISE_THRESHOLD) {
+            int row = i / NVT_COLUMNS;
+            int column = i % NVT_COLUMNS;
+            ++noise_blocks[row / 10][column / 10];
+            ++total_noisy;
+            if (delta[i] <= -NVT_NOISE_THRESHOLD) ++neg_blocks[row / 10][column / 10];
+        }
+    }
+    int blocks = 0, rows = 0, columns = 0;
+    int neg_block_count = 0, neg_rows = 0, neg_columns = 0;
+    for (int row = 0; row < 4; ++row) {
+        for (int column = 0; column < 6; ++column) {
+            if (noise_blocks[row][column] >= 15) {
+                ++blocks;
+                rows |= 1 << row;
+                columns |= 1 << column;
+            }
+            if (neg_blocks[row][column] >= 7) {
+                ++neg_block_count;
+                neg_rows |= 1 << row;
+                neg_columns |= 1 << column;
+            }
+        }
     }
     for (int s=0;s<NVT_SLOTS;++s) full&=core->slots[s].active;
     // An abnormal reference (NvtTouchCore.h): after NVT_HEAL_FRAMES in a row, start over and lift every contact.
-    if (negative>=NVT_HEAL_NEGATIVE_NODES || far>=NVT_HEAL_NODES || full) ++core->abnormal_frames;
+    int abnormal = negative>=NVT_HEAL_NEGATIVE_NODES || far>=NVT_HEAL_NODES || full;
+    if (abnormal) ++core->abnormal_frames;
     else core->abnormal_frames=0;
     if (core->abnormal_frames>=NVT_HEAL_FRAMES) {nvt_touch_rebuild(core,NVT_REBUILD_HEAL);return 0;}
+    int widespread = !abnormal &&
+                     ((neg_block_count >= 8 && neg_rows == 0xf && neg_columns == 0x3f) ||
+                      (blocks >= 18 && rows == 0xf && columns == 0x3f && total_noisy >= 600));
+    if (core->noise_isolated) {
+        if (widespread) core->noise_clean_frames = 0;
+        else ++core->noise_clean_frames;
+        if (core->noise_clean_frames < 4) return -1;
+        core->noise_isolated = 0;
+        core->noise_clean_frames = 0;
+        core->noise_frames = 0;
+        core->quiet_frames = 0;
+    } else if (widespread) {
+        if (++core->noise_frames < 2) return -1;
+        int had_contact = 0;
+        for (int slot = 0; slot < NVT_SLOTS; ++slot) {
+            if (core->slots[slot].active && core->slots[slot].age >= 2) had_contact = 1;
+        }
+        memset(core->slots, 0, sizeof(core->slots));
+        core->noise_isolated = 1;
+        core->noise_clean_frames = 0;
+        return had_contact ? 0 : -1;
+    } else {
+        core->noise_frames = 0;
+    }
 
     // Steepest-ascent labelling: every node above the noise floor flows to the local maximum above it.
     int *label=core->label;

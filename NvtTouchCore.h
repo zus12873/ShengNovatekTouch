@@ -112,13 +112,15 @@ struct nvt_touch_core {
     // function prologue faulted on hardware when these were locals).
     int delta[NVT_NODES];
     int label[NVT_NODES];
+    unsigned noise_frames, noise_clean_frames;
+    int noise_isolated;
 };
 
 void nvt_touch_reset(struct nvt_touch_core *core);
 // Forget the reference and every finger, keep the counters; the next NVT_STARTUP_FRAMES frames form a new reference.
 void nvt_touch_rebuild(struct nvt_touch_core *core, unsigned reason);
 // Feed one touch matrix (row-major, 40x60 int16). Returns the number of visible contacts written to out[0..max)
-// (-1 while the startup baseline is still being collected). frame_type 2 = baseline frame.
+// (-1 while the startup baseline is collected or a widespread noise frame is suppressed). frame_type 2 = baseline frame.
 int nvt_touch_process(struct nvt_touch_core *core, const int16_t *matrix, unsigned frame_type,
                       struct nvt_contact *out, int max);
 // Edge compensation applied to a raw centroid coordinate.
